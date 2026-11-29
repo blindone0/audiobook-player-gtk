@@ -502,6 +502,9 @@ class Player(Gtk.Application):
         self.sleep_deadline = None
         self.sleep_left = None
         self.note_timer = 0
+        self.ramp_timer = 0
+        self.pausing = False
+        self.fading_in = False
         self.fade_base = None
         self.dragging = False
         self.status_note = ''
@@ -609,15 +612,49 @@ class Player(Gtk.Application):
             if g0 - g1 > 0.3:
                 self.state.event('resume', **{'from': g0, 'to': g1})
                 self._seek_engine(g1)
+        # Start silent and fade in once the sound flows: audio that starts mid-wave at full level
+        # is a click (and the effects chain behind us makes it louder).
+        self.engine.pipe.set_property('volume', 0.0)
+        self.fading_in = True
         self.engine.play()
 
     def pause(self, reason='pause'):
-        if not self.engine.playing and not self.engine.pending:
+        if self.pausing or (not self.engine.playing and not self.engine.pending):
             return
         if reason != 'pause':
             self.finish_listening()
             self.state.event(reason, at_pos=self.g())
+        if self.engine.playing and reason == 'pause':
+            # fade out over ~60 ms so the sound never stops mid-wave
+            self.pausing = True
+            self._ramp(self.engine.pipe.get_property('volume'), 0.0, self._pause_now)
+        else:                                  # suspend / sleep timer: stop right now
+            self.engine.pause()
+
+    def _pause_now(self):
+        self.pausing = False
         self.engine.pause()
+
+    def _ramp(self, start, end, done=None, steps=5, step_ms=12):
+        if self.ramp_timer:
+            GLib.source_remove(self.ramp_timer)
+        i = 0
+
+        def step():
+            nonlocal i
+            i += 1
+            last = i >= steps
+            v = start + (end - start) * i / steps
+            if last:
+                v = self.state.d.get('volume', 1) if end > 0 else 0.0    # live target if it changed
+            self.engine.pipe.set_property('volume', max(0.0, v))
+            if last:
+                self.ramp_timer = 0
+                if done:
+                    done()
+                return False
+            return True
+        self.ramp_timer = GLib.timeout_add(step_ms, step)
 
     def _seek_engine(self, g):
         n, t = self.book.locate(g)
@@ -728,6 +765,9 @@ class Player(Gtk.Application):
             if self.status_note.startswith('Resumed at') and not self.note_timer:
                 self.status_note = ''
             self.paused_since = None
+            if self.fading_in:
+                self.fading_in = False
+                self._ramp(0.0, self.state.d.get('volume', 1), steps=6)
             self.play_started = (self.g(), time.time())
             if not self.save_timer:
                 self.save_timer = GLib.timeout_add_seconds(SAVE_EVERY, self._periodic_save)
@@ -748,6 +788,11 @@ class Player(Gtk.Application):
             if self.fade_base is not None:
                 self.engine.pipe.set_property('volume', self.fade_base)
                 self.fade_base = None
+            if self.ramp_timer:
+                GLib.source_remove(self.ramp_timer)
+                self.ramp_timer = 0
+            self.pausing = self.fading_in = False
+            self.engine.pipe.set_property('volume', self.state.d.get('volume', 1))   # back to the set level
             if self.inhibit_cookie:
                 self.uninhibit(self.inhibit_cookie)
                 self.inhibit_cookie = 0
@@ -772,6 +817,8 @@ class Player(Gtk.Application):
         self.flash('The end of the book.')
 
     def on_error(self, text):
+        self.pausing = self.fading_in = False
+        self.engine.pipe.set_property('volume', self.state.d.get('volume', 1))
         self.flash('Playback error: ' + text)
         print('GStreamer error:', text, file=sys.stderr)
 
