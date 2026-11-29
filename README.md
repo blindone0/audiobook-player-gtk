@@ -57,6 +57,8 @@ The window's class is `grad-obrechennyj-audiobook`, so the panel groups it under
 | `player/book.js` | the book: title, files with exact durations, chapter start points (file, second) |
 | `player/phrases.json` | sentence starts: narrator pauses per file, `[seconds, pause length]` |
 | `tools/scan_pauses.py` | regenerates `phrases.json` from your audio files |
+| `tools/speaker_amp.py` | optional: switches a laptop's speaker amplifier off while headphones are plugged in (needs root) |
+| `android/` | the Android port: sources, local cache and preloading, same resume and history. See [android/README.md](android/README.md) |
 | `player/index.html`, `player/server.py` | browser version, with a tiny localhost server that saves to `progress.json` |
 | `play.sh` | launcher: native by default, `--web` for the browser version |
 | `progress.json` | created locally: position, speed, volume, bookmarks, history. Not in the repo. |

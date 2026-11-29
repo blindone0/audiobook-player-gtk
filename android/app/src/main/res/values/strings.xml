@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Audiobook Player</string>
+    <string name="ch_downloads">Downloads</string>
+    <string name="ch_downloads_desc">Audiobook files being saved for offline listening</string>
+</resources>
